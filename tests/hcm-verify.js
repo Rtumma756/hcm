@@ -650,7 +650,11 @@ async function activeScreen(pg) {
     check("16c audit records the reminders send", /Document reminders sent/.test(auditText), auditText.slice(0, 300));
 
     // ---- 24. Desktop 1280px ----
-    const ctx2 = await browser.newContext({ timezoneId: "America/Toronto", viewport: { width: 1280, height: 900 } });
+    // The desktop context needs the same proxy as the mobile one, or its
+    // https goto fails outright (the VM has no direct egress).
+    const ctx2Opts = { timezoneId: "America/Toronto", viewport: { width: 1280, height: 900 } };
+    if (contextOpts.proxy) ctx2Opts.proxy = contextOpts.proxy;
+    const ctx2 = await browser.newContext(ctx2Opts);
     const desk = await ctx2.newPage();
     await desk.goto(BASE, { waitUntil: "networkidle" });
     await desk.waitForSelector('[data-testid="demo-banner"]', { timeout: 10000 });

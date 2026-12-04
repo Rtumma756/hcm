@@ -13,6 +13,12 @@ const PROJECT_ID = "prj_ugR8dFbek0V6b67LQrG0t834XIYY";
 const VERCEL_CLI = "/opt/hatch/bin/vercel";
 
 const BINARY = new Set([".jpg", ".jpeg", ".png", ".ico", ".webp"]);
+// Linux caps a single argv string at 128KB, and create_deployment inlines
+// every text file into one --arguments-json argument. Files over this
+// threshold are uploaded with upload_file first and referenced by sha
+// instead (page.tsx alone is ~92KB in 2.0 — inlining everything trips
+// spawn E2BIG).
+const INLINE_LIMIT = 32 * 1024;
 const EXCLUDE_DIRS = new Set(["node_modules", ".next", ".git", "tests"]);
 const EXCLUDE_FILES = new Set(["scripts/deploy-vercel.mjs"]);
 
@@ -55,7 +61,7 @@ const deploymentFiles = [];
 for (const rel of files) {
   const buf = fs.readFileSync(path.join(ROOT, rel));
   const ext = path.extname(rel).toLowerCase();
-  if (BINARY.has(ext)) {
+  if (BINARY.has(ext) || buf.length > INLINE_LIMIT) {
     const sha = createHash("sha1").update(buf).digest("hex");
     const res = await callTool("upload_file", {
       teamId: TEAM_ID,
