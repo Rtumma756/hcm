@@ -106,11 +106,13 @@ BASE_URL=https://hcm-xxx.vercel.app node tests/hcm-verify.js  # live site
 npm run smoke:live        # live site only: homepage 200, PWA assets 200
 ```
 
-### Gate state, Dec 4 (launch, ~2:10 p.m.)
+### Gate state, Dec 4 (swipe + demo-strip fix round, ~2:20 p.m.)
 
 | Suite | Result |
 |---|---|
-| `tests/hcm-verify.js` (local) | **40/40** |
-| `tests/smoke-live.mjs` (live) | **9/9** — https://hcm-rtumma756.vercel.app, deployment dpl_Gvszh2HyaQQTtRKjGUjyrsdX3JeD |
+| `tests/hcm-verify.js` (local) | **51/51** |
+| `tests/smoke-live.mjs` (live) | **9/9** — https://hcm-rtumma756.vercel.app, deployment dpl_ANkDA6NAj6nsVufv3yESBFNLskSN |
 
-|  (live, headless Chromium 390px via proxy relay) | **40/40** — full flow on the production site |
+|  (live, headless Chromium 390px via proxy relay) | **51/51** — full flow on the production site, incl. mouse + touch swipes both ways and the live demo strip |
+
+Fix round (commit 276149e, deployment dpl_ANkDA6NAj6nsVufv3yESBFNLskSN): unified Pointer Events swipe (`touch-action: pan-y`, pointercancel handling, positional drag-end click filter, form-control exclusion) and a demo strip computed from live state. Suite grew 40 → 51 checks. Live re-check by the parent agent + the user's phone test still owed.
