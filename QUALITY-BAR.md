@@ -196,15 +196,12 @@ BASE_URL=https://hcm-xxx.vercel.app node tests/hcm-verify.js  # live site
 npm run smoke:live        # live site only: homepage 200, PWA assets 200
 ```
 
-### Gate state, Dec 4 (HCM 2.0 rebuild)
+### Gate state, Dec 4 (HCM 2.0 rebuild, ~4:30 p.m.)
 
 | Suite | Result |
 |---|---|
-| `tests/hcm-verify.js` (local) | **TBD — running now** |
-| `tests/smoke-live.mjs` (live) | **TBD** — https://hcm-rtumma756.vercel.app |
+| `tests/hcm-verify.js` (local) | **109/109** |
+| `tests/hcm-verify.js` (live, headless Chromium 390px + 1280px via proxy relay) | **109/109** — full flow on the production site, incl. mouse + touch swipes, CSV download, care-home mode, desktop-width checks |
+| `tests/smoke-live.mjs` (live) | **9/9** — https://hcm-rtumma756.vercel.app, deployment dpl_B7So3wuuuJsPB6M2Rq7djZqHyRHT |
 
-2.0 rebuild: Overview five-question dashboard, 9 screens, role views,
-audit log, documents + expiry, notifications, automated onboarding,
-attendance exceptions, payroll-prep CSV, rule-based HR Assistant with
-actions, care-home mode, and all 10 Dec 4 UI fixes. Suite grew
-51 → 100+ checks. Live re-check + the user's phone test still owed.
+2.0 rebuild (commit 8838a6f, deployment dpl_B7So3wuuuJsPB6M2Rq7djZqHyRHT): Overview five-question dashboard, 9 screens, role views, audit log, documents + expiry, notifications, automated onboarding, attendance exceptions, payroll-prep CSV, rule-based HR Assistant with actions, care-home mode, and all 10 Dec 4 UI fixes. Suite grew 51 → 109 checks. Two harness bugs found and fixed during the run (both in the test/deploy tooling, not the app): the deploy script hit Linux's 128KB single-argument limit once page.tsx passed ~92KB — files over 32KB now upload by sha (commit 28451c9); the live suite's desktop context was created without the proxy and its goto failed (same commit). The live site was left in the reset clean-seed state by the suite. The user's phone test is still owed.
