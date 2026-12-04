@@ -3,9 +3,9 @@ import "./globals.css";
 import VersionCheck from "../components/VersionCheck";
 
 export const metadata: Metadata = {
-  title: "HCM — People, leave & time for small teams (Demo)",
+  title: "HCM — People Operations Assistant (Demo)",
   description:
-    "Human capital management for small businesses: employee directory, onboarding, leave and time tracking. Demo with synthetic data only.",
+    "Your business's people operations assistant: actionable overview, employee directory, onboarding, leave, attendance, documents, payroll prep and a rule-based HR assistant. Demo with synthetic data only.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

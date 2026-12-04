@@ -1,4 +1,14 @@
-import type { Employee, HcmData, LeaveRequest, TimeEntry } from "./types";
+import type {
+  AppNotification,
+  AuditEvent,
+  ClockIn,
+  CompanyDoc,
+  Credential,
+  Employee,
+  HcmData,
+  LeaveRequest,
+  TimeEntry,
+} from "./types";
 import { ONBOARDING_ITEMS } from "./types";
 
 export function iso(d: Date): string {
@@ -43,13 +53,38 @@ const DEPARTMENTS = ["Design", "Engineering", "Sales", "People", "Finance"];
 // reminders always read correctly whenever the demo is reset.
 const START_OFFSET_DAYS = [-540, -400, -300, -210, -150, -120, -90, -60, -35, -20, -10, -3];
 
-function docsFor(index: number, startOffset: number): Employee["documents"] {
+function docsFor(index: number, startOffset: number, start: Date): Employee["documents"] {
   // Recent hires still have a few documents to finish; everyone else is done.
   const pending = startOffset >= -35 ? 2 : startOffset >= -90 ? 1 : 0;
   return ONBOARDING_ITEMS.map((item, i) => ({
     id: item.id,
     label: item.label,
     done: i < ONBOARDING_ITEMS.length - pending,
+    dueDate: iso(addDays(start, item.dueDays)),
+    owner: item.owner,
+  }));
+}
+
+/** Care-home credentials: deterministic per employee, some expiring soon. */
+function credentialsFor(index: number, now: Date): Credential[] {
+  const sets: { label: string; offset: number }[][] = [
+    [{ label: "First Aid / CPR", offset: 20 }, { label: "PSW certificate", offset: 200 }],
+    [{ label: "First Aid / CPR", offset: 90 }, { label: "Vulnerable sector check", offset: 300 }],
+    [{ label: "First Aid / CPR", offset: -2 }, { label: "PSW certificate", offset: 45 }],
+    [{ label: "Food handler certificate", offset: 60 }, { label: "First Aid / CPR", offset: 120 }],
+    [{ label: "PSW certificate", offset: 15 }, { label: "Vulnerable sector check", offset: 240 }],
+    [{ label: "First Aid / CPR", offset: 180 }, { label: "WHMIS training", offset: 30 }],
+    [{ label: "PSW certificate", offset: 75 }, { label: "First Aid / CPR", offset: 10 }],
+    [{ label: "Vulnerable sector check", offset: 150 }, { label: "PSW certificate", offset: 260 }],
+    [{ label: "First Aid / CPR", offset: 5 }, { label: "Food handler certificate", offset: 95 }],
+    [{ label: "WHMIS training", offset: 40 }, { label: "First Aid / CPR", offset: 210 }],
+    [{ label: "PSW certificate", offset: -6 }, { label: "Vulnerable sector check", offset: 80 }],
+    [{ label: "First Aid / CPR", offset: 130 }, { label: "PSW certificate", offset: 170 }],
+  ];
+  return sets[index % sets.length].map((c, i) => ({
+    id: `cred-${index + 1}-${i + 1}`,
+    label: c.label,
+    expires: iso(addDays(now, c.offset)),
   }));
 }
 
@@ -71,7 +106,8 @@ export function seedData(): HcmData {
       startDate: iso(start),
       manager: i === 3 ? "—" : "Maya Chen",
       probationMonths: 6,
-      documents: docsFor(i, START_OFFSET_DAYS[i]),
+      documents: docsFor(i, START_OFFSET_DAYS[i], start),
+      credentials: credentialsFor(i, now),
       timeline: [
         { date: iso(start), text: `Joined Northview Studio as ${role}` },
         ...(START_OFFSET_DAYS[i] <= -90
@@ -140,5 +176,44 @@ export function seedData(): HcmData {
     }
   }
 
-  return { employees, leaves, time };
+  // One open clock-in from yesterday — the missing-clock-out exception.
+  const clockIns: ClockIn[] = [
+    {
+      id: "clock-1",
+      employeeId: "emp-4",
+      date: iso(addDays(now, -1)),
+      inTime: "09:05",
+      outTime: null,
+    },
+  ];
+
+  const docs: CompanyDoc[] = [
+    { id: "doc-1", name: "Business liability insurance", category: "Insurance", owner: "Owner", expires: iso(addDays(now, 45)) },
+    { id: "doc-2", name: "WSIB certificate", category: "Compliance", owner: "Owner", expires: iso(addDays(now, 12)) },
+    { id: "doc-3", name: "Health & safety policy", category: "Policy", owner: "HR", expires: null },
+    { id: "doc-4", name: "Employment standards poster", category: "Compliance", owner: "HR", expires: iso(addDays(now, -5)) },
+    { id: "doc-5", name: "First aid kit inspection", category: "Safety", owner: "Office Manager", expires: iso(addDays(now, 20)) },
+  ];
+
+  const audit: AuditEvent[] = [
+    { id: "audit-1", date: iso(addDays(now, -2)), actor: "Maya Chen", action: "Leave approved", detail: "Liam Carter — vacation, 3 working days" },
+    { id: "audit-2", date: iso(addDays(now, -1)), actor: "System", action: "Demo seeded", detail: "12 employees, 4 leave requests, 96h this week" },
+  ];
+
+  const notifications: AppNotification[] = [
+    { id: "notif-1", date: todayIso(), text: "WSIB certificate expires in 12 days — renew it before it lapses.", kind: "warning", read: false, targetScreen: "documents" },
+    { id: "notif-2", date: todayIso(), text: "Ava Bennett's vacation request is waiting for approval.", kind: "action", read: false, targetScreen: "leave", targetEmployeeId: "emp-1" },
+  ];
+
+  return {
+    employees,
+    leaves,
+    time,
+    clockIns,
+    audit,
+    notifications,
+    docs,
+    dismissedReminders: [],
+    settings: { role: "owner", industryMode: "general", companyName: "Northview Studio" },
+  };
 }

@@ -3,11 +3,315 @@
 :root {
   --hcm-primary: #4f46e5;
   --hcm-primary-dark: #3730a3;
+  --hcm-accent: #059669;
+  --hcm-warn: #d97706;
+  --hcm-danger: #dc2626;
 }
 
 body {
-  padding-bottom: 76px;
-  background-color: #f8f9fa;
+  background: #f6f7fb;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Room for the fixed bottom nav on mobile so the last card is never covered. */
+  padding-bottom: 110px;
+  /* Horizontal touch drags belong to the app's swipe handler, not to the
+     browser's overscroll/back gesture (without this, a touch swipe
+     navigates the page away to about:blank). */
+  touch-action: pan-y;
+}
+
+@media (min-width: 768px) {
+  body {
+    padding-bottom: 24px;
+  }
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 12px 16px;
+}
+
+/* Desktop: use the width — no more narrow centred column wasting two-thirds. */
+@media (min-width: 992px) {
+  .app-shell {
+    max-width: 1120px;
+    padding: 20px 28px 24px;
+  }
+}
+
+/* ---- Header / nav ---- */
+
+.top-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 16px;
+}
+
+.top-nav .btn {
+  border-radius: 999px;
+}
+
+.top-nav .btn.active {
+  background: var(--hcm-primary);
+  border-color: var(--hcm-primary);
+  color: #fff;
+}
+
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  background: #fff;
+  border-top: 1px solid #e5e7eb;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.06);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+@media (min-width: 768px) {
+  .bottom-nav {
+    display: none;
+  }
+}
+
+.bottom-nav button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 12px 2px;
+  font-size: 0.82rem;
+  color: #4b5563;
+}
+
+.bottom-nav button.active {
+  color: var(--hcm-primary);
+  font-weight: 700;
+}
+
+.more-sheet {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 76px;
+  z-index: 50;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 768px) {
+  .more-sheet {
+    display: none;
+  }
+}
+
+/* ---- Overview ---- */
+
+.ov-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .ov-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1200px) {
+  .ov-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.ov-grid .card h6 {
+  color: #111827;
+}
+
+/* ---- Step cards ---- */
+
+.steps-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .steps-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.step-card {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #111827;
+  color: #fff;
+  min-height: 132px;
+  border: 2px solid transparent;
+}
+
+.step-card.open {
+  border-color: var(--hcm-primary);
+}
+
+.step-photo {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+.step-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.72));
+}
+
+.step-body {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--hcm-primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.step-sub {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.step-enter {
+  animation: stepIn 0.18s ease-out;
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- Demo strip (static, never scrolling, never clipped) ---- */
+
+.demo-strip-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 768px) {
+  .demo-strip-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.demo-strip-card {
+  background: #eef2ff;
+  border: 1px solid #dbe2ff;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Directory ---- */
+
+.dir-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .dir-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1200px) {
+  .dir-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* ---- Onboarding checklist: 24px minimum touch targets ---- */
+
+.onboard-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.onboard-check {
+  min-width: 24px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* ---- Misc ---- */
+
+.swipe-hint {
+  text-align: center;
+  color: #9ca3af;
+  font-size: 0.8rem;
+  margin-top: 8px;
+}
+
+.notif-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: min(340px, 90vw);
+  max-height: 380px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.16);
+  z-index: 60;
+  padding: 8px;
+}
+
+.demo-banner {
+  background: #eef2ff;
+  border: 1px solid #dbe2ff;
+  color: #3730a3;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  margin-bottom: 12px;
+}
+
+a {
+  color: var(--hcm-primary);
 }
 
 .btn-primary {
@@ -19,187 +323,7 @@ body {
   --bs-btn-active-border-color: var(--hcm-primary-dark);
 }
 
-.text-primary {
-  color: var(--hcm-primary) !important;
-}
-
-.bottom-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1030;
-  background: #fff;
-  border-top: 1px solid #dee2e6;
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.bottom-nav::-webkit-scrollbar {
-  display: none;
-}
-
-.bottom-nav button {
-  flex: 1 0 auto;
-  min-width: 56px;
-  border: 0;
-  background: none;
-  padding: 8px 4px 10px;
-  font-size: 0.7rem;
-  color: #495057;
-}
-
-.bottom-nav button.active {
-  color: var(--hcm-primary);
-  font-weight: 700;
-  border-top: 3px solid var(--hcm-primary);
-}
-
-/* ---- 3-step cards: big tappable cards, each with its own photo ---- */
-@keyframes stepIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.step-enter {
-  animation: stepIn 0.45s ease-out both;
-}
-
-@keyframes kenburns {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.08);
-  }
-}
-
-.step-card {
-  position: relative;
-  overflow: hidden;
-  border-radius: 1rem;
-  cursor: pointer;
-  background-size: cover;
-  background-position: center;
-  border: 2px solid transparent;
-  transition:
-    transform 0.18s ease,
-    box-shadow 0.18s ease,
-    border-color 0.18s ease;
-}
-
-.step-card:active {
-  transform: scale(0.985);
-}
-
-.step-card.open {
-  border-color: var(--hcm-primary);
-  box-shadow:
-    0 0 0 3px rgba(79, 70, 229, 0.3),
-    0 8px 24px rgba(0, 0, 0, 0.2);
-}
-
-.step-card .step-photo {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  animation: kenburns 12s ease-in-out infinite alternate;
-}
-
-.step-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.25) 0%,
-    rgba(0, 0, 0, 0.55) 55%,
-    rgba(0, 0, 0, 0.78) 100%
-  );
-}
-
-.step-body {
-  position: relative;
-  z-index: 1;
-  color: #fff;
-}
-
-.step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--hcm-primary);
-  color: #fff;
-  font-weight: 700;
-  font-size: 1rem;
-}
-
-.step-sub {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* ---- Looping demo strip on the landing page ---- */
-@keyframes demoScroll {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.demo-strip {
-  overflow: hidden;
-  border-radius: 0.75rem;
-  background: #fff;
-  border: 1px solid #dee2e6;
-}
-
-.demo-strip-track {
-  display: flex;
-  gap: 0.5rem;
-  width: max-content;
-  padding: 0.5rem;
-  animation: demoScroll 22s linear infinite;
-}
-
-.demo-strip-card {
-  flex: 0 0 auto;
-  width: 180px;
-  border: 1px solid #e9ecef;
-  border-radius: 0.5rem;
-  padding: 0.6rem 0.75rem;
-  background: #f8f9fa;
-  font-size: 0.85rem;
-}
-
-.demo-strip-card b {
-  color: var(--hcm-primary);
-}
-
-/* ---- Compact step photo banner on phones ---- */
-@media (max-width: 576px) {
-  .step-banner {
-    height: 54px !important;
-  }
-  .step-banner .step-sub {
-    display: none;
-  }
-}
-
-/* ---- Swipe hint ---- */
-.swipe-hint {
-  font-size: 0.8rem;
-  color: #6c757d;
-  text-align: center;
+.card {
+  border-color: #e5e7eb;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
