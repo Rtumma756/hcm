@@ -97,9 +97,11 @@ BASE_URL=https://hcm-xxx.vercel.app node tests/hcm-verify.js  # live site
 npm run smoke:live        # live site only: homepage 200, PWA assets 200
 ```
 
-### Gate state, Dec 4 (launch)
+### Gate state, Dec 4 (launch, ~2:10 p.m.)
 
 | Suite | Result |
 |---|---|
 | `tests/hcm-verify.js` (local) | **40/40** |
-| `tests/smoke-live.mjs` (live) | pending — runs after deploy |
+| `tests/smoke-live.mjs` (live) | **9/9** — https://hcm-rtumma756.vercel.app, deployment dpl_Gvszh2HyaQQTtRKjGUjyrsdX3JeD |
+
+|  (live, headless Chromium 390px via proxy relay) | **40/40** — full flow on the production site |

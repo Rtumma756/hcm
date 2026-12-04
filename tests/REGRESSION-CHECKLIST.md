@@ -2,6 +2,10 @@
 
 Suite: `tests/hcm-verify.js` (40 checks, Playwright, self-boots
 `next start` on port 3122; `BASE_URL=...` runs it against a live site).
+Live runs go through the local CONNECT relay (`tests/proxy-relay.mjs`,
+spawned by the suite on port 3129): Chromium cannot authenticate to the
+VM egress proxy directly, and the relay must forward bytes exactly once
+or TLS breaks. Credentials come from the env at runtime, never stored.
 Each check maps to a QUALITY-BAR.md item. The gate is green only when
 every check passes.
 

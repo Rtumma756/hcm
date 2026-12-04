@@ -30,7 +30,7 @@
  * product, checked only as a link here).
  */
 const { chromium } = require("/home/hatch/workspace/.pwtest/node_modules/playwright-core");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const http = require("http");
 
 const CHROME = "/home/hatch/workspace/.pwtest/chrome-extract/opt/google/chrome/chrome";
@@ -77,6 +77,10 @@ async function waitForServer(tries = 40) {
 }
 function startAppServer() {
   return new Promise((resolve, reject) => {
+    // Free the port first: an orphaned next-server from an earlier run
+    // (npm start's child survives the kill) would otherwise keep answering
+    // with a stale build while the new server fails to bind.
+    try { spawnSync("fuser", ["-k", `${PORT}/tcp`], { stdio: "ignore" }); } catch { /* fuser missing: proceed */ }
     const proc = spawn("npm", ["start", "--", "-p", String(PORT)], {
       cwd: APP_DIR,
       env: { ...process.env, PORT: String(PORT) },
@@ -85,6 +89,27 @@ function startAppServer() {
     proc.on("error", reject);
     resolve(proc);
   });
+}
+const net = require("net");
+const RELAY_PORT = 3129;
+function waitForPort(port, tries = 20) {
+  return new Promise((resolve) => {
+    let n = 0;
+    const tick = () => {
+      const s = net.connect(port, "127.0.0.1");
+      s.on("connect", () => { s.end(); resolve(true); });
+      s.on("error", () => { if (++n >= tries) resolve(false); else setTimeout(tick, 500); });
+    };
+    tick();
+  });
+}
+// Spawn the local CONNECT relay for live https runs (tests/proxy-relay.mjs).
+// Returns the child process, or null if the relay is already listening.
+async function startRelay() {
+  if (await waitForPort(RELAY_PORT, 2)) return null;
+  const proc = spawn(process.execPath, [`${APP_DIR}/tests/proxy-relay.mjs`], { stdio: "ignore" });
+  proc.on("error", () => undefined);
+  return (await waitForPort(RELAY_PORT)) ? proc : null;
 }
 function iso(d) {
   return d.toISOString().slice(0, 10);
@@ -103,20 +128,37 @@ function nextWeekday(from) {
 (async () => {
   let appProc = null;
   let browser = null;
+  let relayProc = null;
   try {
     if (!LIVE) {
       appProc = await startAppServer();
     }
     check("0a server answers", await waitForServer());
 
-    browser = await chromium.launch({
-      executablePath: CHROME,
-      args: ["--no-sandbox", "--no-proxy-server"],
-    });
-    const ctx = await browser.newContext({
+    // Live https runs go through the VM egress proxy via the local CONNECT
+    // relay (tests/proxy-relay.mjs), which injects the proxy auth itself.
+    // Chromium's own proxy-auth handling fails against this proxy
+    // (ERR_TUNNEL_CONNECTION_FAILED / ERR_NO_SUPPORTED_PROXIES), and the
+    // relay must forward bytes exactly once or TLS breaks. Credentials come
+    // from the env at runtime; nothing is hard-coded. Local http runs skip
+    // the proxy entirely.
+    const contextOpts = {
       timezoneId: "America/Toronto",
       viewport: { width: 390, height: 844 },
+    };
+    if (BASE.startsWith("https://")) {
+      relayProc = await startRelay();
+      if (relayProc || (await waitForPort(RELAY_PORT, 2))) {
+        contextOpts.proxy = { server: `http://127.0.0.1:${RELAY_PORT}` };
+      } else {
+        console.log("WARN: proxy relay unavailable; live run may fail to reach the site");
+      }
+    }
+    browser = await chromium.launch({
+      executablePath: CHROME,
+      args: ["--no-sandbox"],
     });
+    const ctx = await browser.newContext(contextOpts);
     const page = await ctx.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push("pageerror: " + String(e).slice(0, 300)));
@@ -267,6 +309,7 @@ function nextWeekday(from) {
   } finally {
     if (browser) await browser.close().catch(() => undefined);
     if (appProc) appProc.kill();
+    if (relayProc) relayProc.kill();
   }
   console.log(`\nRESULT: ${passed} passed, ${failed} failed${failures.length ? " — " + failures.join("; ") : ""}`);
   process.exit(failed ? 1 : 0);
