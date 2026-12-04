@@ -274,7 +274,14 @@ export default function HcmApp() {
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [resetArmed, setResetArmed] = useState(false);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  // Swipe tracking (unified Pointer Events — same pattern as the CRM fix):
+  // touch, pen and mouse share one path. A horizontal drag sets userSelect
+  // none so a mouse drag does not select text; pointercancel ends the swipe
+  // without navigating (touch drags the browser takes over for scrolling
+  // end this way — without a cancel handler the swipe was silently lost).
+  const swipe = useRef<{ x: number; y: number; id: number; moved: boolean } | null>(null);
+  // Last pointerdown point — the drag-end click filter below.
+  const pdPoint = useRef<{ x: number; y: number; time: number }>({ x: 0, y: 0, time: 0 });
 
   useEffect(() => {
     setData(loadData());
@@ -295,21 +302,58 @@ export default function HcmApp() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  // Swipe between Home → Directory → Leave → Time (pointer events).
+  // Swipe between Home → Directory → Leave → Time (unified Pointer Events).
+  // A drag that starts on a form control is not a swipe — the control owns it.
   const screens: Screen[] = ["home", "directory", "leave", "time"];
-  function onPointerDown(e: React.PointerEvent) {
-    swipeStart.current = { x: e.clientX, y: e.clientY };
+  function swipeExcluded(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    return !!(el && el.closest && el.closest("input, textarea, select"));
   }
-  function onPointerUp(e: React.PointerEvent) {
-    const start = swipeStart.current;
-    swipeStart.current = null;
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) < 60 || Math.abs(dy) > 80) return;
+  function onPointerDown(e: React.PointerEvent) {
+    pdPoint.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    if (swipe.current || swipeExcluded(e.target)) return;
+    swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+  }
+  function onPointerMove(e: React.PointerEvent) {
+    const s = swipe.current;
+    if (!s || e.pointerId !== s.id) return;
+    if (Math.abs(e.clientX - s.x) > 12) {
+      s.moved = true;
+      document.body.style.userSelect = "none"; // stop a mouse drag selecting text
+    }
+  }
+  function endSwipe(e: React.PointerEvent, cancelled: boolean) {
+    const s = swipe.current;
+    if (!s || (e.pointerId !== undefined && e.pointerId !== s.id)) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    const moved = s.moved;
+    swipe.current = null;
+    document.body.style.userSelect = "";
+    if (cancelled || !moved) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (Math.abs(dx) < 60) return;
     const idx = screens.indexOf(screen);
     if (dx < 0 && idx < screens.length - 1) goScreen(screens[idx + 1]);
     if (dx > 0 && idx > 0) goScreen(screens[idx - 1]);
+  }
+  function onPointerUp(e: React.PointerEvent) {
+    endSwipe(e, false);
+  }
+  function onPointerCancel(e: React.PointerEvent) {
+    endSwipe(e, true);
+  }
+  // Drag-end click filter (positional, not time-based — the CRM lesson):
+  // a drag ends with a click at the release point; ignore it. A real tap's
+  // click lands at (nearly) the pointerdown point, so it always passes.
+  // Keyboard clicks carry no coordinates (0,0) and always pass too.
+  function onClickCapture(e: React.MouseEvent) {
+    if (e.clientX === 0 && e.clientY === 0) return;
+    const pd = pdPoint.current;
+    if (Date.now() - pd.time < 1000 && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 30) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }
 
   function addEmployee(emp: Omit<Employee, "id" | "documents" | "timeline">) {
@@ -409,6 +453,22 @@ export default function HcmApp() {
   const reminders = remindersFor(data);
   const selected = selectedEmp ? data.employees.find((e) => e.id === selectedEmp) : null;
 
+  // Demo strip cards are computed from live state on every render, never
+  // hard-coded — the strip can never disagree with the live totals.
+  const stripCards = (() => {
+    const first = data.employees[0];
+    const liam = data.employees.find((e) => e.id === "emp-2") ?? first;
+    const firstName = (n?: string) => (n ? n.split(" ")[0] : "New hire");
+    const done = first ? first.documents.filter((d) => d.done).length : 0;
+    const total = first ? first.documents.length : 0;
+    const vacLeft = liam ? balanceFor(data, liam.id, "vacation") : 0;
+    return [
+      { t: `${firstName(first?.name)} joins`, b: `Onboarding: ${done} of ${total} done` },
+      { t: `${firstName(liam?.name)}'s vacation`, b: `Approved — ${vacLeft} days left` },
+      { t: "This week", b: `${week.totalHours} hours logged` },
+    ];
+  })();
+
   const filteredEmployees = data.employees.filter((e) => {
     const q = search.trim().toLowerCase();
     const matchQ = !q || e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q);
@@ -419,9 +479,12 @@ export default function HcmApp() {
   return (
     <main
       className="container py-3"
-      style={{ maxWidth: 640 }}
+      style={{ maxWidth: 640, touchAction: "pan-y" }}
       onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onClickCapture={onClickCapture}
     >
       <div data-testid="demo-banner" className="alert alert-info py-2 small mb-3" role="note">
         Demo data — synthetic employees only. No real employee information.
@@ -530,14 +593,7 @@ export default function HcmApp() {
             <p className="small text-muted mb-1">How it works</p>
             <div data-testid="demo-strip" className="demo-strip" aria-label="Demo preview">
               <div className="demo-strip-track">
-                {[
-                  { t: "Ava joins", b: "Onboarding: 4 of 6 done" },
-                  { t: "Liam's vacation", b: "Approved — 12 days left" },
-                  { t: "This week", b: "96 hours logged" },
-                  { t: "Ava joins", b: "Onboarding: 4 of 6 done" },
-                  { t: "Liam's vacation", b: "Approved — 12 days left" },
-                  { t: "This week", b: "96 hours logged" },
-                ].map((c, i) => (
+                {[...stripCards, ...stripCards].map((c, i) => (
                   <div key={i} className="demo-strip-card">
                     <b>{c.t}</b>
                     <div>{c.b}</div>

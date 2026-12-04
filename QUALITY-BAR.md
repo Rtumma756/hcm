@@ -56,9 +56,14 @@ Last updated: Dec 4, 2026.
 8. **Directory search + department filter work.** Search matches
    name or role; filters narrow the list and All restores it
    (suite 7a–7b).
-9. **Swipe moves between screens.** A real left swipe goes
-   Home → Directory (suite 8a); the bottom nav and Next buttons do
-   the same.
+9. **Swipe moves between screens — mouse and touch, both ways.**
+   Unified Pointer Events on all four screens (Home ↔ Directory ↔
+   Leave ↔ Time): mouse drags and real touch swipes both navigate;
+   a drag starting on a form input does not; a drag selects no text;
+   a real tap after a drag still works (positional click filter, not
+   a time window) (suite 8a–8i). `touch-action: pan-y` on the page
+   so touch drags reach the handler instead of being taken over for
+   scrolling.
 10. **Reset demo restores the seed.** Two-tap confirm (no native
     dialog), back to 12 employees (suite 12a).
 
@@ -69,7 +74,11 @@ Last updated: Dec 4, 2026.
   reminders always read correctly after a reset.
 - Seed: 1 pending leave, 2 approved leaves, 96 hours logged this
   week (3 staff × 4 days × 8h).
-- The demo strip on the landing page loops the three sample flows.
+- The demo strip on the landing page loops the three sample flows and
+  is computed from live state on every render (week total, Liam
+  Carter's vacation balance, Ava Bennett's onboarding progress) —
+  never hard-coded, so it can never disagree with the live totals
+  (suite 4c–4e).
 
 ## Process rule (user, Dec 3 — applies to ALL products)
 

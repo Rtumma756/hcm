@@ -15,11 +15,15 @@
  *     onboarding 0 of 6; toggle one item -> 1 of 6 done.
  *  3. Step 2: request 1 working day of leave -> pending; approve ->
  *     balance drops by 1, calendar shows it, timeline entry added.
- *  4. Step 3: log 2 hours -> week summary rises by 2.
+ *  4. Step 3: log 2 hours -> week summary rises by 2; demo strip tracks
+ *     the live week total, Liam's vacation balance and Ava's onboarding.
  *  5. Reminders render (probation / documents / approvals).
  *  6. Payroll card links to Accounting & Payroll (never rebuilt here).
  *  7. Directory search + department filter.
- *  8. Swipe (real mouse drag) moves Home -> Directory.
+ *  8. Swipe (mouse drag AND real CDP touch swipe, both directions, all
+ *     four screens): moves between screens; a real tap after a drag still
+ *     works; a drag starting on a form input does not navigate; a mouse
+ *     drag selects no text.
  *  9. PWA: manifest + icons + sw.js + version.json all 200.
  * 10. Mobile 390px: no horizontal overflow.
  * 11. No page/console errors throughout.
@@ -123,6 +127,24 @@ function nextWeekday(from) {
   let d = addDays(from, 1);
   while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, 1);
   return d;
+}
+// Real touch swipe via CDP — generates genuine touch -> pointer events,
+// unlike a synthetic TouchEvent which never reaches pointer handlers.
+async function touchSwipe(pg, x0, y0, x1, y1) {
+  const cdp = await pg.context().newCDPSession(pg);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0, id: 1 }] });
+  const steps = 8;
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps, id: 1 }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+async function activeScreen(pg) {
+  for (const s of ["home", "directory", "leave", "time"]) {
+    const c = await pg.locator(`[data-testid="nav-${s}"]`).getAttribute("class");
+    if ((c || "").includes("active")) return s;
+  }
+  return "?";
 }
 
 (async () => {
@@ -253,6 +275,13 @@ function nextWeekday(from) {
     const afterMatch = weekAfter.match(/(\d+) hours/);
     check("4b week total rises by 2", afterMatch !== null && Number(afterMatch[1]) === beforeHours + 2, `before=${beforeHours} after=${afterMatch ? afterMatch[1] : "?"}`);
 
+    // ---- 4c. Demo strip tracks live state (never hard-coded) ----
+    const stripText = await page.locator('[data-testid="demo-strip"]').innerText();
+    const afterHours = afterMatch ? Number(afterMatch[1]) : -1;
+    check("4c demo strip shows the live week total", stripText.includes(`${afterHours} hours logged`), stripText.slice(0, 200));
+    check("4d demo strip shows Liam's live vacation balance", stripText.includes(`${afterVac} days left`), stripText.slice(0, 200));
+    check("4e demo strip shows Ava's live onboarding progress", stripText.includes("6 of 6 done"), stripText.slice(0, 200));
+
     // ---- 5. Reminders ----
     const remText = await page.locator('[data-testid="reminders"]').innerText();
     check("5a reminders mention probation", /probation/i.test(remText), remText.slice(0, 200));
@@ -273,7 +302,20 @@ function nextWeekday(from) {
     await page.click('[data-testid="dept-filter-All"]');
     check("7b All filter restores the list", (await page.locator('[data-testid^="employee-row-"]').count()) === 13);
 
-    // ---- 8. Swipe Home -> Directory (real mouse drag) ----
+    // ---- 8. Swipe Home <-> Directory <-> Leave <-> Time ----
+    // Mouse drags AND real CDP touch swipes, both directions; a real tap
+    // after a drag still works (positional click filter); a drag starting
+    // on a form input does not navigate. Drags start on element boxes
+    // (week summary / team calendar), never on fixed coordinates that a
+    // form control can sit under after a scroll.
+    async function dragBox(pg, testid, dir) {
+      const box = await pg.locator(`[data-testid="${testid}"]`).first().scrollIntoViewIfNeeded()
+        .then(() => pg.locator(`[data-testid="${testid}"]`).first().boundingBox());
+      const cy = box.y + box.height / 2;
+      const x0 = dir === "left" ? box.x + box.width - 30 : box.x + 30;
+      const x1 = dir === "left" ? box.x + 30 : box.x + box.width - 30;
+      return { x0, y0: cy, x1, y1: cy };
+    }
     await page.click('[data-testid="nav-home"]');
     await page.mouse.move(300, 400);
     await page.mouse.down();
@@ -281,6 +323,57 @@ function nextWeekday(from) {
     await page.mouse.up();
     await sleep(400);
     check("8a swipe left moves to Directory", await page.locator('[data-testid="nav-directory"]').getAttribute("class").then((c) => (c || "").includes("active")));
+    await page.mouse.move(120, 400);
+    await page.mouse.down();
+    await page.mouse.move(300, 400, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    check("8b mouse drag right moves back to Home", (await activeScreen(page)) === "home", await activeScreen(page));
+    check("8c mouse drag selects no text", (await page.evaluate(() => (window.getSelection() ? window.getSelection().toString() : ""))) === "");
+    await page.click('[data-testid="nav-time"]');
+    await page.waitForSelector('[data-testid="time-form"]', { timeout: 5000 });
+    let d = await dragBox(page, "week-summary", "right");
+    await page.mouse.move(d.x0, d.y0);
+    await page.mouse.down();
+    await page.mouse.move(d.x1, d.y1, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    check("8d mouse drag right on Time moves to Leave", (await activeScreen(page)) === "leave", await activeScreen(page));
+    await page.click('[data-testid="nav-leave"]');
+    await page.waitForSelector('[data-testid="team-calendar"]', { timeout: 5000 });
+    d = await dragBox(page, "team-calendar", "left");
+    await page.mouse.move(d.x0, d.y0);
+    await page.mouse.down();
+    await page.mouse.move(d.x1, d.y1, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    check("8e mouse drag left on Leave moves to Time", (await activeScreen(page)) === "time", await activeScreen(page));
+    await page.click('[data-testid="nav-time"]');
+    await page.waitForSelector('[data-testid="time-form"]', { timeout: 5000 });
+    d = await dragBox(page, "week-summary", "right");
+    await touchSwipe(page, d.x0, d.y0, d.x1, d.y1);
+    await sleep(400);
+    check("8f touch swipe right on Time moves to Leave", (await activeScreen(page)) === "leave", await activeScreen(page));
+    await page.click('[data-testid="nav-leave"]');
+    await page.waitForSelector('[data-testid="team-calendar"]', { timeout: 5000 });
+    d = await dragBox(page, "team-calendar", "left");
+    await touchSwipe(page, d.x0, d.y0, d.x1, d.y1);
+    await sleep(400);
+    check("8g touch swipe left on Leave moves to Time", (await activeScreen(page)) === "time", await activeScreen(page));
+    await page.click('[data-testid="nav-home"]');
+    await sleep(300);
+    check("8h a real tap still works after drags", (await activeScreen(page)) === "home", await activeScreen(page));
+    await page.click('[data-testid="nav-time"]');
+    await page.waitForSelector('[data-testid="time-form"]', { timeout: 5000 });
+    const hoursBox = await page.locator('[data-testid="time-hours"]').boundingBox();
+    const hx = hoursBox.x + hoursBox.width / 2;
+    const hy = hoursBox.y + hoursBox.height / 2;
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    await page.mouse.move(hx + 180, hy, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    check("8i drag starting on a form input does not navigate", (await activeScreen(page)) === "time", await activeScreen(page));
 
     // ---- 9. PWA assets ----
     check("9a manifest 200", (await urlOk(`${BASE}/manifest.webmanifest`)) === 200);
