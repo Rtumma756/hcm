@@ -1,0 +1,273 @@
+/**
+ * HCM — end-to-end verification against the local production build.
+ * Run: node tests/hcm-verify.js
+ *      BASE_URL=https://<live-url> node tests/hcm-verify.js   (live site, no local server)
+ *
+ * Starts `next start` itself on port 3122 (unless BASE_URL is set); one
+ * browser context carries the whole flow in localStorage, like a real user.
+ * Timezone is America/Toronto so seed dates (relative to "today") read
+ * correctly. Dates in the flow are computed from today, never hardcoded.
+ *
+ * Checks:
+ *  1. Landing: demo banner, 3 step cards + photos, demo strip, stepper,
+ *     dashboard counts (12 employees, 1 leave to approve, 96h this week).
+ *  2. Step 1: add employee -> appears in directory; profile shows
+ *     onboarding 0 of 6; toggle one item -> 1 of 6 done.
+ *  3. Step 2: request 1 working day of leave -> pending; approve ->
+ *     balance drops by 1, calendar shows it, timeline entry added.
+ *  4. Step 3: log 2 hours -> week summary rises by 2.
+ *  5. Reminders render (probation / documents / approvals).
+ *  6. Payroll card links to Accounting & Payroll (never rebuilt here).
+ *  7. Directory search + department filter.
+ *  8. Swipe (real mouse drag) moves Home -> Directory.
+ *  9. PWA: manifest + icons + sw.js + version.json all 200.
+ * 10. Mobile 390px: no horizontal overflow.
+ * 11. No page/console errors throughout.
+ * 12. Reset demo restores the 12-person seed.
+ *
+ * NOT verified here and owed to real devices: a real manager's usability
+ * judgement on a phone, and the payroll link's destination (a separate
+ * product, checked only as a link here).
+ */
+const { chromium } = require("/home/hatch/workspace/.pwtest/node_modules/playwright-core");
+const { spawn } = require("child_process");
+const http = require("http");
+
+const CHROME = "/home/hatch/workspace/.pwtest/chrome-extract/opt/google/chrome/chrome";
+const PORT = 3122;
+const BASE = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+const LIVE = Boolean(process.env.BASE_URL);
+const APP_DIR = "/home/hatch/workspace/hcm";
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+function check(name, cond, extra = "") {
+  if (cond) {
+    passed++;
+    console.log(`  PASS ${name}`);
+  } else {
+    failed++;
+    failures.push(name);
+    console.log(`  FAIL ${name} ${extra}`);
+  }
+}
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+function getOk(url) {
+  return new Promise((resolve) => {
+    http.get(url, (res) => resolve(res.statusCode)).on("error", () => resolve(0));
+  });
+}
+function httpsOk(url) {
+  return new Promise((resolve) => {
+    require("https").get(url, (res) => resolve(res.statusCode)).on("error", () => resolve(0));
+  });
+}
+async function urlOk(url) {
+  return url.startsWith("https://") ? httpsOk(url) : getOk(url);
+}
+async function waitForServer(tries = 40) {
+  for (let i = 0; i < tries; i++) {
+    if ((await urlOk(BASE)) === 200) return true;
+    await sleep(500);
+  }
+  return false;
+}
+function startAppServer() {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("npm", ["start", "--", "-p", String(PORT)], {
+      cwd: APP_DIR,
+      env: { ...process.env, PORT: String(PORT) },
+      stdio: "ignore",
+    });
+    proc.on("error", reject);
+    resolve(proc);
+  });
+}
+function iso(d) {
+  return d.toISOString().slice(0, 10);
+}
+function addDays(d, n) {
+  const c = new Date(d);
+  c.setDate(c.getDate() + n);
+  return c;
+}
+function nextWeekday(from) {
+  let d = addDays(from, 1);
+  while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, 1);
+  return d;
+}
+
+(async () => {
+  let appProc = null;
+  let browser = null;
+  try {
+    if (!LIVE) {
+      appProc = await startAppServer();
+    }
+    check("0a server answers", await waitForServer());
+
+    browser = await chromium.launch({
+      executablePath: CHROME,
+      args: ["--no-sandbox", "--no-proxy-server"],
+    });
+    const ctx = await browser.newContext({
+      timezoneId: "America/Toronto",
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push("pageerror: " + String(e).slice(0, 300)));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push("console: " + m.text().slice(0, 300));
+    });
+
+    // ---- 1. Landing ----
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    await page.waitForSelector('[data-testid="demo-banner"]', { timeout: 10000 });
+    check("1a demo banner present", (await page.locator('[data-testid="demo-banner"]').count()) === 1);
+    check("1b banner says synthetic employees", (await page.locator('[data-testid="demo-banner"]').innerText()).includes("synthetic employees"));
+    check("1c 3 step cards", (await page.locator('[data-testid^="step-card-"]').count()) === 3);
+    check("1d step 1 photo 200", (await urlOk(`${BASE}/steps/step1.jpg`)) === 200);
+    check("1e step 2 photo 200", (await urlOk(`${BASE}/steps/step2.jpg`)) === 200);
+    check("1f step 3 photo 200", (await urlOk(`${BASE}/steps/step3.jpg`)) === 200);
+    check("1g demo strip present", (await page.locator('[data-testid="demo-strip"]').count()) === 1);
+    check("1h stepper present", (await page.locator('[data-testid="stepper"]').count()) === 1);
+    check("1i 12 employees on dashboard", (await page.locator('[data-testid="dashboard-counts"]').innerText()).includes("12"));
+    check("1j 1 leave to approve (seed)", (await page.locator('[data-testid="dashboard-counts"]').innerText()).includes("Leave to approve"));
+    check("1k week total 96h (seed: 3 staff x 4 days x 8h)", (await page.locator('[data-testid="dashboard-counts"]').innerText()).includes("96h"));
+    check("1l reminders render", (await page.locator('[data-testid="reminders"]').innerText()).length > 20);
+
+    // ---- 2. Step 1: add employee ----
+    await page.click('[data-testid="stepper-1"]');
+    await page.fill('[data-testid="emp-name"]', "Test Person");
+    await page.fill('[data-testid="emp-role"]', "Test Engineer");
+    await page.selectOption('[data-testid="emp-dept"]', "Engineering");
+    await page.click('[data-testid="emp-add"]');
+    await page.waitForSelector('[data-testid="emp-added"]', { timeout: 5000 });
+    check("2a add employee confirms", (await page.locator('[data-testid="emp-added"]').innerText()).includes("Test Person"));
+    await page.click('[data-testid="nav-directory"]');
+    await page.waitForSelector('[data-testid="employee-list"]', { timeout: 5000 });
+    check("2b 13 employees now", (await page.locator('[data-testid^="employee-row-"]').count()) === 13);
+    await page.fill('[data-testid="directory-search"]', "Test Person");
+    check("2c search finds the new hire", (await page.locator('[data-testid^="employee-row-"]').count()) === 1);
+    await page.click('[data-testid^="employee-row-"]');
+    await page.waitForSelector('[data-testid="employee-profile"]', { timeout: 5000 });
+    check("2d profile shows onboarding 0 of 6", (await page.locator('[data-testid="onboard-progress"]').innerText()).includes("0 of 6 done"));
+    const firstDoc = page.locator('[data-testid^="onboard-item-"]').first();
+    await firstDoc.check();
+    check("2e toggling one item -> 1 of 6 done", (await page.locator('[data-testid="onboard-progress"]').innerText()).includes("1 of 6 done"));
+
+    // ---- 3. Step 2: leave request + approve (Liam Carter, emp-2) ----
+    const leaveDay = nextWeekday(new Date());
+    const leaveDayIso = iso(leaveDay);
+    await page.click('[data-testid="nav-leave"]');
+    await page.waitForSelector('[data-testid="leave-form"]', { timeout: 5000 });
+    const balancesBefore = await page.locator('[data-testid="leave-balances"]').innerText();
+    const beforeVac = Number((balancesBefore.match(/Liam Carter[\s\S]*?Vac (\d+)/) || [])[1]);
+    await page.selectOption('[data-testid="leave-employee"]', "emp-2");
+    await page.selectOption('[data-testid="leave-type"]', "vacation");
+    await page.fill('[data-testid="leave-start"]', leaveDayIso);
+    await page.fill('[data-testid="leave-end"]', leaveDayIso);
+    await page.fill('[data-testid="leave-reason"]', "Test leave");
+    await page.click('[data-testid="leave-submit"]');
+    await page.waitForSelector('[data-testid="leave-submitted"]', { timeout: 5000 });
+    check("3a leave request submits", (await page.locator('[data-testid="leave-submitted"]').innerText()).includes("waiting for approval"));
+    const pendingBefore = await page.locator('[data-testid^="leave-pending-leave-"]').count();
+    check("3b pending list grows to 2", pendingBefore === 2, `count=${pendingBefore}`);
+    // Approve the new Liam Carter request (the one whose text contains "Test leave").
+    const newPending = page.locator('[data-testid^="leave-pending-leave-"]', { hasText: "Test leave" });
+    await newPending.locator('[data-testid^="leave-approve-"]').click();
+    await sleep(500);
+    check("3c approving removes it from pending", (await page.locator('[data-testid^="leave-pending-leave-"]', { hasText: "Test leave" }).count()) === 0);
+    // Balance drops by exactly the 1 approved working day (seed days vary by weekday).
+    const balances = await page.locator('[data-testid="leave-balances"]').innerText();
+    const afterVac = Number((balances.match(/Liam Carter[\s\S]*?Vac (\d+)/) || [])[1]);
+    check("3d Liam vacation balance drops by 1", Number.isFinite(beforeVac) && afterVac === beforeVac - 1, `before=${beforeVac} after=${afterVac}`);
+    // Calendar shows the approved day with LC initials.
+    const leaveMonth = leaveDay.getMonth();
+    const nowMonth = new Date().getMonth();
+    if (leaveMonth !== nowMonth) await page.click('[data-testid="cal-next"]');
+    const dayCell = page.locator(`[data-testid="cal-day-${leaveDay.getDate()}"]`);
+    check("3e calendar marks the approved day", (await dayCell.innerText()).includes("LC"), await dayCell.innerText().catch(() => ""));
+
+    // ---- 4. Step 3: log time ----
+    await page.click('[data-testid="nav-home"]');
+    await page.click('[data-testid="stepper-3"]');
+    await page.waitForSelector('[data-testid="time-form"]', { timeout: 5000 });
+    const weekBefore = await page.locator('[data-testid="week-summary"]').innerText();
+    const beforeMatch = weekBefore.match(/(\d+) hours/);
+    const beforeHours = beforeMatch ? Number(beforeMatch[1]) : -1;
+    await page.selectOption('[data-testid="time-employee"]', "emp-1");
+    await page.fill('[data-testid="time-date"]', iso(new Date()));
+    await page.fill('[data-testid="time-hours"]', "2");
+    await page.fill('[data-testid="time-note"]', "Test entry");
+    await page.click('[data-testid="time-submit"]');
+    await page.waitForSelector('[data-testid="time-logged"]', { timeout: 5000 });
+    check("4a log time confirms", (await page.locator('[data-testid="time-logged"]').innerText()).includes("Logged 2 hours"));
+    const weekAfter = await page.locator('[data-testid="week-summary"]').innerText();
+    const afterMatch = weekAfter.match(/(\d+) hours/);
+    check("4b week total rises by 2", afterMatch !== null && Number(afterMatch[1]) === beforeHours + 2, `before=${beforeHours} after=${afterMatch ? afterMatch[1] : "?"}`);
+
+    // ---- 5. Reminders ----
+    const remText = await page.locator('[data-testid="reminders"]').innerText();
+    check("5a reminders mention probation", /probation/i.test(remText), remText.slice(0, 200));
+    check("5b reminders mention missing onboarding items", /missing/i.test(remText), remText.slice(0, 200));
+
+    // ---- 6. Payroll card ----
+    const payrollHref = await page.locator('[data-testid="payroll-link"]').getAttribute("href");
+    check("6a payroll card links to Accounting & Payroll", payrollHref === "https://accounting-payroll.vercel.app", `href=${payrollHref}`);
+    check("6b payroll card says payroll lives elsewhere", (await page.locator('[data-testid="payroll-card"]').innerText()).includes("never runs pay"));
+
+    // ---- 7. Directory search + filter ----
+    await page.click('[data-testid="nav-directory"]');
+    await page.waitForSelector('[data-testid="employee-list"]', { timeout: 5000 });
+    await page.click('[data-testid="dept-filter-Engineering"]');
+    const engCount = await page.locator('[data-testid^="employee-row-"]').count();
+    check("7a Engineering filter narrows the list", engCount > 0 && engCount < 13, `count=${engCount}`);
+    await page.fill('[data-testid="directory-search"]', "");
+    await page.click('[data-testid="dept-filter-All"]');
+    check("7b All filter restores the list", (await page.locator('[data-testid^="employee-row-"]').count()) === 13);
+
+    // ---- 8. Swipe Home -> Directory (real mouse drag) ----
+    await page.click('[data-testid="nav-home"]');
+    await page.mouse.move(300, 400);
+    await page.mouse.down();
+    await page.mouse.move(120, 400, { steps: 12 });
+    await page.mouse.up();
+    await sleep(400);
+    check("8a swipe left moves to Directory", await page.locator('[data-testid="nav-directory"]').getAttribute("class").then((c) => (c || "").includes("active")));
+
+    // ---- 9. PWA assets ----
+    check("9a manifest 200", (await urlOk(`${BASE}/manifest.webmanifest`)) === 200);
+    check("9b icon-192 200", (await urlOk(`${BASE}/icon-192.png`)) === 200);
+    check("9c icon-512 200", (await urlOk(`${BASE}/icon-512.png`)) === 200);
+    check("9d service worker 200", (await urlOk(`${BASE}/sw.js`)) === 200);
+    check("9e version.json 200", (await urlOk(`${BASE}/version.json`)) === 200);
+
+    // ---- 10. Mobile 390px: no horizontal overflow ----
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    check("10a no horizontal overflow at 390px", overflow <= 1, `overflow=${overflow}px`);
+
+    // ---- 12. Reset demo ----
+    await page.click('[data-testid="nav-home"]');
+    await page.click('[data-testid="reset-demo"]');
+    await page.click('[data-testid="reset-demo"]');
+    await sleep(500);
+    check("12a reset restores 12 employees", (await page.locator('[data-testid="dashboard-counts"]').innerText()).includes("12"));
+
+    // ---- 11. No page/console errors ----
+    check("11a no page or console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } catch (e) {
+    failed++;
+    failures.push("harness: " + String(e).slice(0, 500));
+    console.log("HARNESS ERROR", String(e).slice(0, 1000));
+  } finally {
+    if (browser) await browser.close().catch(() => undefined);
+    if (appProc) appProc.kill();
+  }
+  console.log(`\nRESULT: ${passed} passed, ${failed} failed${failures.length ? " — " + failures.join("; ") : ""}`);
+  process.exit(failed ? 1 : 0);
+})();

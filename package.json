@@ -1,0 +1,27 @@
+{
+  "name": "hcm",
+  "version": "1.0.0",
+  "description": "HCM — human capital management for small businesses. Free stack, synthetic demo data only.",
+  "private": true,
+  "scripts": {
+    "prebuild": "node scripts/write-version.mjs",
+    "build": "next build",
+    "dev": "next dev",
+    "start": "next start",
+    "regression": "bash tests/run-regression.sh",
+    "smoke:live": "node tests/smoke-live.mjs",
+    "test": "node tests/hcm-verify.js"
+  },
+  "dependencies": {
+    "bootstrap": "^5.3.8",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
+  }
+}
